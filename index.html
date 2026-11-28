@@ -20,7 +20,7 @@
   line-height: 20px;
 }
 
-  /* Hjerter på vindmøllene */
+/* Hjerter på vindmøllene */
   .heart-icon{background:transparent;border:0;filter:drop-shadow(0 1px 2px #0006)}
   .heart-label{font-weight:700;font-size:11px;padding:1px 6px}
 
@@ -72,6 +72,12 @@ button{padding:9px 12px;border:1px solid #d4ddd7;border-radius:8px;cursor:pointe
 .big{font-size:23px;font-weight:bold;color:#b3262d}
 .sources{font-size:11px;color:#52635a;margin-top:16px}
 @media(max-width:900px){.layout{grid-template-columns:1fr}header{flex-direction:column}.mapwrap{height:55vh}.list{max-height:260px}}
+
+#tempBtn[aria-pressed="true"]{background:#dceefc;border-color:#1677c8;color:#0b4f8a}
+.temp-icon{background:transparent;border:0}
+.temp-pill{display:inline-block;transform:translate(-50%,-50%);padding:1px 6px;border:2px solid #fff;border-radius:12px;color:#fff;font:700 11px/1.4 system-ui,sans-serif;white-space:nowrap;box-shadow:0 1px 3px #0005}
+.temp-pill.warm{background:#c94b31}
+.temp-pill.cold{background:#1765c1}
 </style>
 </head>
 <body>
@@ -615,6 +621,9 @@ function windInfo(w) {
        Posisjon: ${koord(w.lat)}, ${koord(w.lon)}</p>`;
 }
 
+let windMode = false;
+let windSelected = -1;
+
 const windLayer = L.layerGroup();
 const windMarkers = windParks.map((w, i) =>
   L.marker([w.lat, w.lon], { icon: heartIcon, pane: 'bluePoints' })
@@ -623,9 +632,6 @@ const windMarkers = windParks.map((w, i) =>
     .on('click', () => showWind(i))
     .addTo(windLayer)
 );
-
-let windMode = false;
-let windSelected = -1;
 
 function showWind(i) {
   windSelected = i;
@@ -670,6 +676,7 @@ vindBtn.addEventListener('click', () => {
   }
   renderList();
 });
+
 
 function renderList() {
   const q = document.getElementById('search').value.toLocaleLowerCase('no');
@@ -809,6 +816,79 @@ renderList();
 // Sørg for at Leaflet beregner kartstørrelsen riktig
 setTimeout(() => map.invalidateSize(), 100);
 
+  // 🌡 Temperatur – målinger fra MET og Statens vegvesen (fra vaerdata.json)
+const TEMP_URL = 'vaerdata.json';
+const TEMP_MAX_AGE_MS = 48 * 3600 * 1000;
+const tempLayer = L.layerGroup();
+let tempLoaded = false;
+const tempBtn = document.getElementById('tempBtn');
+
+function tempEsc(s) {
+  return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function tempNum(v) { return v !== null && v !== undefined && Number.isFinite(Number(v)); }
+function tempTxt(v) { return (Number(v) > 0 ? '+' : '') + Number(v).toFixed(1).replace('.', ',') + ' °C'; }
+
+async function loadTemp() {
+  const res = await fetch(TEMP_URL + '?t=' + Date.now(), { cache: 'no-store' });
+  if (!res.ok) throw new Error('Fant ikke ' + TEMP_URL + ' (HTTP ' + res.status + ')');
+  const data = await res.json();
+  const now = Date.now();
+  const obs = (data.stations || []).filter(s =>
+    tempNum(s.lat) && tempNum(s.lon) && tempNum(s.air) &&
+    (now - new Date(s.time).getTime()) <= TEMP_MAX_AGE_MS
+  );
+
+  tempLayer.clearLayers();
+  obs.forEach(s => {
+    const v = Number(s.air);
+    const moh = tempNum(s.moh) ? Math.round(Number(s.moh)) + ' moh.' : 'høyde ukjent';
+    const tid = new Date(s.time).toLocaleString('nb-NO', { dateStyle: 'short', timeStyle: 'short' });
+    const kilde = s.source === 'MET' ? 'MET Norge / Frost' : 'Statens vegvesen';
+
+    L.marker([Number(s.lat), Number(s.lon)], {
+      pane: 'bluePoints',
+      icon: L.divIcon({
+        className: 'temp-icon', iconSize: null,
+        html: '<span class="temp-pill ' + (v <= 0 ? 'cold' : 'warm') + '">' + tempTxt(v).replace(' °C', '°') + '</span>'
+      })
+    })
+      .bindTooltip(tempEsc(s.name) + ' · ' + moh, { direction: 'top' })
+      .bindPopup(
+        '<strong>' + tempEsc(s.name) + '</strong><br>' +
+        'Lufttemperatur: <strong>' + tempTxt(v) + '</strong><br>' +
+        (tempNum(s.road) ? 'Vegtemperatur: ' + tempTxt(s.road) + '<br>' : '') +
+        'Høyde: ' + moh + '<br>Målt: ' + tid + '<br>' +
+        '<span style="font-size:11px;color:#52635a">Kilde: ' + kilde + '</span>'
+      )
+      .addTo(tempLayer);
+  });
+
+  tempBtn.title = 'Temperatur fra ' + obs.length + ' stasjoner (siste 48 timer)';
+  tempLoaded = true;
+}
+
+tempBtn.addEventListener('click', async () => {
+  if (map.hasLayer(tempLayer)) {
+    map.removeLayer(tempLayer);
+    tempBtn.setAttribute('aria-pressed', 'false');
+    return;
+  }
+  const label = tempBtn.textContent;
+  try {
+    if (!tempLoaded) {
+      tempBtn.textContent = '🌡 Laster …';
+      await loadTemp();
+    }
+    tempLayer.addTo(map);
+    tempBtn.setAttribute('aria-pressed', 'true');
+  } catch (err) {
+    alert('Klarte ikke å hente temperatur: ' + err.message);
+  } finally {
+    tempBtn.textContent = label;
+  }
+});
+  
 </script>
 </body>
 </html>

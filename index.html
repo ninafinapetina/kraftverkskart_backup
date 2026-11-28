@@ -31,7 +31,7 @@ const apiPath=path => savedApiUrl() + path;
 byId('apiUrl').value=savedApiUrl();
 byId('saveApi').onclick=()=>{
   const val=byId('apiUrl').value.trim().replace(/\/$/,'');
-  if(val && !/^https:\/\/i.test(val) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(val)){
+  if(val && !/^https:\/\//i.test(val) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(val)){
     alert('Bruk https:// for offentlig backend (eller http://localhost ved lokal testing).');return;
   }
   localStorage.setItem('vaerkart_api_url',val);
